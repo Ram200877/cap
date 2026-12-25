@@ -88,9 +88,9 @@ function localCommand(q){
   if(m&&sites[m[1]]){reply('Opening '+m[1],sites[m[1]]);return true}
   if(/^(what('s| is) the )?time( now)?\??$|^what time is it\??$/.test(s)){reply('It is '+new Date().toLocaleTimeString());return true}
   if(/^(what('s| is) )?(today's |the )?date( today)?\??$/.test(s)){reply('Today is '+new Date().toDateString());return true}
+    if(/search|news|latest|winner|who won|score|weather|price/.test(s)){reply('Check Google for this.','https://www.google.com/search?q='+encodeURIComponent(q));return true}
   return false;
-}
-
+    }
 async function askAI(q){
   if(!key){reply('Please tap Key and paste your Gemini API key.');return}
   busy=true;setState('thinking');
