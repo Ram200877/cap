@@ -230,6 +230,45 @@ window.fetch=(url,opt)=>{
   }
   return toneFetch(url,opt);
 };
+/* ELEVENLABS VOICE */
+const phoneSay=speechSynthesis.speak,stopPhone=speechSynthesis.cancel.bind(speechSynthesis);
+const isPending=Object.getOwnPropertyDescriptor(SpeechSynthesis.prototype,'pending').get;
+const player=new Audio();
+let queue=[],playing=false,turn=0;
+Object.defineProperty(speechSynthesis,'pending',{get:()=>playing||queue.length>0||isPending.call(speechSynthesis)});
+speechSynthesis.cancel=()=>{turn++;queue=[];playing=false;player.pause();stopPhone()};
+speechSynthesis.speak=u=>{
+  if(!get('xikey')||!get('voice_'+tone.value))return phoneSay(u);
+  queue.push(u);playNext();
+};
+async function playNext(){
+  if(playing||!queue.length)return;
+  playing=true;
+  const mine=turn,u=queue.shift();
+  try{
+    const res=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+get('voice_'+tone.value)+'?output_format=mp3_22050_32',{method:'POST',headers:{'Content-Type':'application/json','xi-api-key':get('xikey')},body:JSON.stringify({text:u.text,model_id:'eleven_flash_v2_5'}),signal:AbortSignal.timeout(15000)});
+    if(!res.ok)throw new Error('error '+res.status);
+    const blob=await res.blob();
+    if(mine!==turn)return;
+    player.src=URL.createObjectURL(blob);
+    await new Promise((ok,no)=>{player.onended=ok;player.onerror=no;player.play().catch(no)});
+  }catch(e){
+    if(mine!==turn)return;
+    oldAdd('⚠ ElevenLabs failed: '+(e.message||'audio')+'. Using phone voice.');
+    const left=[u,...queue];queue=[];playing=false;left.forEach(x=>phoneSay(x));return;
+  }
+  if(mine!==turn)return;
+  playing=false;u.onend?.();playNext();
+}
+const setup=document.createElement('button');
+setup.textContent='Voice';
+$('key').before(setup);
+setup.onclick=()=>{
+  for(const [k,label] of [['xikey','ElevenLabs API key'],['voice_f','Female Voice ID'],['voice_m','Male Voice ID']]){
+    const v=prompt(label,get(k)||'');
+    if(v!==null)put(k,v.trim());
+  }
+};
 </script>
 </body>
 </html>
