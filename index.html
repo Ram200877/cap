@@ -316,6 +316,22 @@ picker.onchange=async()=>{
   shown.onload=()=>$('chat').scrollTop=1e9;
   $('chat').appendChild(shown);
 };
+  /* SLOW INDIAN STYLE */
+const styleFetch=window.fetch;
+window.fetch=(url,opt)=>{
+  const link=String(url);
+  if(link.includes('api.elevenlabs.io')){
+    const b=JSON.parse(opt.body);
+    b.voice_settings={...b.voice_settings,speed:0.88};
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  if(link.includes('generativelanguage')){
+    const b=JSON.parse(opt.body);
+    b.systemInstruction.parts.push({text:'Speak like a friendly Indian 18-year-old: simple, casual Indian English, sometimes a light word like "yaar" or "achha". If Hindi is selected, use everyday Hinglish in Devanagari script. Do not overdo slang.'});
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  return styleFetch(url,opt);
+};
 </script>
 </body>
 </html>
