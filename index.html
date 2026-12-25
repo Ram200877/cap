@@ -144,6 +144,37 @@ $('mic').onclick=()=>{
   r.onend=()=>{if(state==='listening')setState('idle','Ready')};
   setState('listening');r.start();
 };
+  /* MEMORY */
+let facts=[],chats=[];
+try{facts=JSON.parse(get('facts'))||[];chats=JSON.parse(get('chats'))||[]}catch(e){}
+
+const oldAdd=add;
+chats.forEach(m=>oldAdd(m.t,m.me));
+history=chats.slice(-10).map(m=>({role:m.me?'user':'model',parts:[{text:m.t}]}));
+add=function(text,me){
+  if(!text.startsWith('⚠')){chats.push({t:text,me:!!me});chats=chats.slice(-40);put('chats',JSON.stringify(chats))}
+  return oldAdd(text,me);
+};
+
+const oldLocal=localCommand;
+localCommand=function(q){
+  const s=q.trim();
+  const m=s.match(/^(?:remember(?: that)?\s+|(?=my name is ))(.+)/i);
+  if(m){facts.push(m[1]);put('facts',JSON.stringify(facts));reply('Okay, I will remember that.');return true}
+  if(/^what do you remember/i.test(s)){reply(facts.length?'You told me: '+facts.join('. '):'Nothing yet.');return true}
+  if(/^forget everything/i.test(s)){facts=[];chats=[];history=[];put('facts','[]');put('chats','[]');$('chat').innerHTML='';oldAdd('Memory cleared.');return true}
+  return oldLocal(q);
+};
+
+const oldFetch=window.fetch;
+window.fetch=(url,opt)=>{
+  if(facts.length&&String(url).includes('generativelanguage')){
+    const b=JSON.parse(opt.body);
+    b.systemInstruction.parts.push({text:'Facts about the user: '+facts.join('. ')});
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  return oldFetch(url,opt);
+};
 </script>
 </body>
 </html>
