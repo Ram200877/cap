@@ -246,7 +246,7 @@ async function playNext(){
   playing=true;
   const mine=turn,u=queue.shift();
   try{
-    const res=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+get('voice_'+tone.value)+'?output_format=mp3_22050_32',{method:'POST',headers:{'Content-Type':'application/json','xi-api-key':get('xikey')},body:JSON.stringify({text:u.text,model_id:'eleven_flash_v2_5'}),signal:AbortSignal.timeout(15000)});
+    const res=await fetch('https://api.elevenlabs.io/v1/text-to-speech/'+get('voice_'+tone.value)+'?output_format=mp3_22050_32',{method:'POST',headers:{'Content-Type':'application/json','xi-api-key':get('xikey')},body:JSON.stringify({text:u.text,model_id:'eleven_flash_v2_5',voice_settings:{stability:0.7,similarity_boost:0.8}}),signal:AbortSignal.timeout(15000)});
     if(!res.ok)throw new Error('error '+res.status);
     const blob=await res.blob();
     if(mine!==turn)return;
