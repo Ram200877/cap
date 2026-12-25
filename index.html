@@ -305,6 +305,17 @@ window.fetch=async(url,opt)=>{
   if(ask&&res.ok)pic=null;
   return res;
 };  
+  /* SHOW PHOTO */
+const choosePhoto=picker.onchange;
+picker.onchange=async()=>{
+  await choosePhoto();
+  if(!pic)return;
+  const shown=new Image();
+  shown.src='data:image/jpeg;base64,'+pic;
+  shown.style.cssText='display:block;max-width:60%;max-height:200px;margin:0 0 8px auto;border-radius:10px';
+  shown.onload=()=>$('chat').scrollTop=1e9;
+  $('chat').appendChild(shown);
+};
 </script>
 </body>
 </html>
