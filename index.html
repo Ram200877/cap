@@ -332,6 +332,32 @@ window.fetch=(url,opt)=>{
   }
   return styleFetch(url,opt);
 };
+  /* DESI MOODS */
+{
+let feel='normal';
+const styles={normal:[0.93,0.85],excited:[1.1,1],sad:[0.88,0.7],angry:[0.9,0.75]};
+const moodHandle=handle;
+handle=q=>{
+  const s=q.toLowerCase();
+  feel=/wow|yay|awesome|amazing|excited|great|won|party|mazaa|maza aa|zabardast|मज़ा|मजा|वाह/.test(s)?'excited':
+    /sad|cry|tired|lonely|upset|fail|hurt|dukhi|udaas|दुख|उदास|थक/.test(s)?'sad':
+    /angry|hate|annoyed|irritat|gussa|गुस्सा/.test(s)?'angry':'normal';
+  player.defaultPlaybackRate=player.playbackRate=styles[feel][0];
+  player.volume=styles[feel][1];
+  moodHandle(q);
+};
+player.defaultPlaybackRate=styles.normal[0];
+const moodFetch=window.fetch;
+window.fetch=(url,opt)=>{
+  if(String(url).includes('generativelanguage')){
+    const b=JSON.parse(opt.body);
+    const how={normal:'Be relaxed and warm.',excited:'The user is excited, so be energetic and celebrate with them.',sad:'The user seems low, so be soft, caring and calm.',angry:'The user seems angry, so stay calm and patient.'};
+    b.systemInstruction.parts.push({text:'Talk like a close desi friend from India, using natural Hinglish phrases like "arre yaar", "achha", "koi na" and "sahi hai", without overdoing it. '+how[feel]});
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  return moodFetch(url,opt);
+};
+}
 </script>
 </body>
 </html>
