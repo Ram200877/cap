@@ -144,6 +144,43 @@ $('mic').onclick=()=>{
   r.onend=()=>{if(state==='listening')setState('idle','Ready')};
   setState('listening');r.start();
 };
+  /* TWO MODES */
+{
+let mode=get('mode')||'friend';
+const btn=document.createElement('button');
+const label=()=>btn.textContent=mode==='friend'?'😊':'💼';
+label();$('text').before(btn);
+btn.onclick=()=>{
+  mode=mode==='friend'?'pro':'friend';
+  put('mode',mode);label();
+  $('status').textContent=mode==='friend'?'Friendly mode':'Professional mode';
+};
+const baseFetch=window.fetch;
+window.fetch=(url,opt)=>{
+  const link=String(url);
+  if(link.includes('api.elevenlabs.io')){
+    player.defaultPlaybackRate=player.playbackRate=1;
+    player.volume=1;
+    const b=JSON.parse(opt.body);
+    b.voice_settings={stability:0.75,similarity_boost:0.8,speed:0.9};
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  if(link.includes('generativelanguage')){
+    const b=JSON.parse(opt.body);
+    const old=/^(Talk like a cheerful|Speak like a friendly Indian|Talk like a close desi)/;
+    b.systemInstruction.parts=b.systemInstruction.parts.filter(p=>!old.test(p.text));
+    const last=[...b.contents].reverse().find(c=>c.role==='model');
+    const used=last&&/boss|बॉस/i.test(last.parts[0].text);
+    const style=mode==='friend'
+      ?'You are a friendly desi Indian friend. Use simple, casual Hinglish. Say "arre" only for surprising or important things, never to start ordinary replies.'
+      :'You are a professional assistant. Use polite, clear, formal language with no slang, no "arre" and no emojis.';
+    const boss=used?' Do not say "Boss" in this reply.':' You may call the user "Boss", but only in a greeting or an important moment.';
+    b.systemInstruction.parts.push({text:style+boss+' Never call the user by name unless asked what the name is. Keep the same calm tone.'});
+    opt={...opt,body:JSON.stringify(b)};
+  }
+  return baseFetch(url,opt);
+};
+}
   /* MEMORY */
 let facts=[],chats=[];
 try{facts=JSON.parse(get('facts'))||[];chats=JSON.parse(get('chats'))||[]}catch(e){}
