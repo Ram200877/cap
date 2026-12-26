@@ -539,6 +539,20 @@ window.fetch=async(url,opt)=>{
   return liveFetch(url,opt);
 };
 }
+/* GOOGLE ONLY WHEN ASKED */
+{
+const before=localCommand;
+localCommand=q=>{
+  if(/^search key$/i.test(q.trim()))return before(q);
+  if(/google|गूगल/i.test(q)&&/open|search|show|result|खोल/i.test(q)){
+    const words=q.replace(/\b(please|open|search|show|me|the|results?|in|on|of|for)\b|google/gi,' ').trim();
+    reply('Opening Google.','https://www.google.com/search?q='+encodeURIComponent(words));
+    return true;
+  }
+  if(/search|news|latest|winner|who won|score|weather|price/i.test(q))return false;
+  return before(q);
+};
+}
 </script>
 </body>
 </html>
