@@ -553,6 +553,24 @@ localCommand=q=>{
   return before(q);
 };
 }
+/* SEARCH TEST */
+{
+const prev=localCommand;
+localCommand=q=>{
+  if(!/^search test$/i.test(q.trim()))return prev(q);
+  const k=get('tkey');
+  if(!k){oldAdd('⚠ No search key saved. Type: search key');return true}
+  oldAdd('Testing…');
+  fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+k},body:JSON.stringify({query:'Bigg Boss 20 winner',max_results:3})})
+    .then(async r=>{
+      if(!r.ok)return oldAdd('⚠ Search error '+r.status);
+      const d=await r.json();
+      oldAdd('Search works: '+d.results.map(x=>x.title).join(' | '));
+    })
+    .catch(e=>oldAdd('⚠ Search blocked: '+e.message));
+  return true;
+};
+}
 </script>
 </body>
 </html>
