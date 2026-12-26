@@ -608,6 +608,14 @@ localCommand=q=>{
   return true;
 };
 }
+  /* SILENT WHILE TYPING */
+{
+const speakNow=speechSynthesis.speak;
+speechSynthesis.speak=u=>{
+  if(talking)return speakNow(u);
+  setTimeout(()=>setState('idle','Ready'),0);
+};
+}
 </script>
 </body>
 </html>
