@@ -521,7 +521,7 @@ async function lookup(q){
     return 'Weather for '+p.name+', '+p.country+' (Celsius, WMO codes): '+JSON.stringify({now:w.current,days:w.daily});
   }
   if(get('tkey')&&/news|trend|latest|winner|who won|score|price|current|today|search|खबर|समाचार/i.test(q)){
-    const d=await getJson('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+get('tkey')},body:JSON.stringify({query:q+' India '+new Date().toDateString(),topic:/news|trend|खबर|समाचार/i.test(q)?'news':'general',max_results:4})});
+    const d=await getJson('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+get('tkey')},body:JSON.stringify({query:q+' India 2026',topic:/news|trend|खबर|समाचार/i.test(q)?'news':'general',max_results:4})});
     return 'Web results: '+d.results.map(x=>x.title+' ('+(x.published_date||'date unknown')+'): '+x.content.slice(0,400)).join(' | ');
   }
   return '';
