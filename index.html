@@ -616,6 +616,99 @@ speechSynthesis.speak=u=>{
   setTimeout(()=>setState('idle','Ready'),0);
 };
 }
+  /* 3D ROBOT */
+{
+const lib=document.createElement('script');
+lib.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+lib.onload=()=>{
+const cv=document.createElement('canvas');
+cv.style.cssText='flex:1;width:100%;height:0;min-height:220px;touch-action:none';
+$('chat').before(cv);
+const raf=window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame=f=>f.name==='paint'||f.name==='draw'?0:raf(f);
+$('orb').style.display='none';$('bg3d')?.remove();
+
+const T=THREE,scene=new T.Scene(),cam=new T.PerspectiveCamera(35,1,.1,50);
+const view=new T.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
+cam.position.z=8;
+scene.add(new T.HemisphereLight(0xffffff,0x334455,.9));
+const sun=new T.DirectionalLight(0xffffff,.5);sun.position.set(3,4,5);scene.add(sun);
+const mat=c=>new T.MeshStandardMaterial({color:c,roughness:.35});
+const white=mat(0xf1f3f5),grey=mat(0x555d66),black=mat(0x05070a),cyan=new T.MeshBasicMaterial({color:0x5fe8ff});
+const add3=(parent,geo,m,x=0,y=0,z=0,sx=1,sy=1,sz=1)=>{const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.scale.set(sx,sy,sz);parent.add(o);return o};
+const ball=r=>new T.SphereGeometry(r,32,24);
+const bot=new T.Group(),head=new T.Group();scene.add(bot);
+head.position.y=.95;bot.add(head);
+add3(head,ball(1),white,0,0,0,1.1,.92,1);
+add3(head,ball(1),black,0,-.04,.55,.88,.66,.5);
+add3(head,new T.BoxGeometry(.6,.14,.5),white,0,.93,0);
+for(const s of [-1,1]){
+  add3(head,new T.CylinderGeometry(.34,.34,.24,32),white,s*1.1,0,0).rotation.z=Math.PI/2;
+  add3(head,new T.TorusGeometry(.34,.035,8,32),cyan,s*1.14,0,0).rotation.y=Math.PI/2;
+}
+const face=document.createElement('canvas');face.width=256;face.height=180;
+const g=face.getContext('2d'),tex=new T.CanvasTexture(face);
+add3(head,new T.PlaneGeometry(1.3,.91),new T.MeshBasicMaterial({map:tex,transparent:true}),0,-.04,1.08);
+add3(bot,new T.CylinderGeometry(.3,.3,.25,24),grey,0,.05,0);
+add3(bot,ball(.85),white,0,-.8,0,1,1.15,.9);
+add3(bot,ball(.25),cyan,0,-1.75,0,1,.3,1);
+const arms=[-1,1].map(s=>{
+  const a=new T.Group();a.position.set(s*.88,-.35,0);bot.add(a);
+  add3(a,ball(.18),grey);
+  add3(a,ball(.25),white,s*.05,-.33,0,.85,1.45,.85);
+  add3(a,ball(.24),white,s*.08,-.88,0,.85,1.45,.85);
+  return a;
+});
+
+let mood='happy',wave=Date.now()+4000,spinTo=0,turn=0,dragX=null;
+const next=handle;
+handle=q=>{
+  mood=/sad|cry|upset|tired|dukhi|उदास/i.test(q)?'sad':/wow|yay|great|excited|party|मज़ा/i.test(q)?'joy':'happy';
+  if(/hello|hi\b|namaste|bye|wave/i.test(q))wave=Date.now()+3000;
+  if(/spin|dance|turn around/i.test(q))spinTo+=Math.PI*2;
+  next(q);
+};
+cv.onpointerdown=e=>{dragX=e.clientX;cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(dragX===null)return;turn+=(e.clientX-dragX)*.012;dragX=e.clientX};
+cv.onpointerup=cv.onpointercancel=()=>dragX=null;
+
+function drawFace(t){
+  g.clearRect(0,0,256,180);
+  g.strokeStyle=g.fillStyle='#5fe8ff';g.lineWidth=12;g.lineCap='round';
+  for(const x of [70,186]){
+    g.beginPath();
+    if(state==='listening')g.arc(x,70,22,0,7);
+    else if(mood==='sad')g.arc(x,72,14,0,7);
+    else g.arc(x,82,24,Math.PI,0);
+    g.fill();
+  }
+  g.beginPath();
+  if(state==='speaking')g.ellipse(128,128,22,6+Math.abs(Math.sin(t/110))*18,0,0,7);
+  else if(state==='thinking'){for(let i=0;i<3;i++){g.moveTo(108+i*20,130);g.arc(100+i*28,130,4+3*Math.sin(t/180+i),0,7)}}
+  else if(mood==='sad')g.arc(128,150,28,Math.PI*1.2,Math.PI*1.8);
+  else g.arc(128,108,mood==='joy'?38:28,.15*Math.PI,.85*Math.PI);
+  state==='speaking'||state==='thinking'?g.fill():g.stroke();
+  tex.needsUpdate=true;
+}
+let last=0;
+function robot(t){
+  raf(robot);
+  if(t-last<33)return;last=t;
+  const w=cv.clientWidth,h=cv.clientHeight,size=view.getSize(new T.Vector2());
+  if(size.x!==w||size.y!==h){view.setSize(w,h,false);cam.aspect=w/h;cam.position.z=Math.max(8,7/cam.aspect);cam.updateProjectionMatrix()}
+  turn+=(spinTo-turn>.01?.15:0);spinTo=Math.max(spinTo,turn);
+  bot.rotation.y=turn+Math.sin(t/1500)*.15;
+  bot.position.y=Math.sin(t/600)*.08;
+  head.rotation.z=state==='listening'?.15:Math.sin(t/1300)*.04;
+  const talk=state==='speaking'?Math.sin(t/220)*.3+.3:.08;
+  arms[0].rotation.z=-talk;
+  arms[1].rotation.z=Date.now()<wave?2.4+Math.sin(t/130)*.35:talk;
+  drawFace(t);view.render(scene,cam);
+}
+raf(robot);
+};
+document.head.appendChild(lib);
+    }
 </script>
 </body>
 </html>
