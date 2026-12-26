@@ -432,6 +432,64 @@ function paint(t){
 }
 requestAnimationFrame(paint);
 }
+/* CHAT HISTORY */
+{
+let list=[];
+try{list=JSON.parse(get('sessions'))||[]}catch(e){}
+let sid=get('sid')||String(Date.now());
+const keep=()=>put('sessions',JSON.stringify(list.slice(0,25)));
+const sync=()=>{
+  if(!chats.length)return;
+  const first=chats.find(m=>m.me)||chats[0];
+  list=list.filter(s=>s.id!==sid);
+  list.unshift({id:sid,title:first.t.slice(0,35),time:new Date().toLocaleString(),msgs:chats});
+  put('sid',sid);keep();
+};
+const show=(id,msgs)=>{
+  sid=id;put('sid',sid);
+  chats=[...msgs];put('chats',JSON.stringify(chats));
+  history=chats.slice(-10).map(m=>({role:m.me?'user':'model',parts:[{text:m.t}]}));
+  $('chat').textContent='';
+  chats.forEach(m=>oldAdd(m.t,m.me));
+};
+const lastAdd=add;
+add=(text,me)=>{const p=lastAdd(text,me);sync();return p};
+const lastLocal=localCommand;
+localCommand=q=>{
+  if(/^forget everything/i.test(q)){list=[];keep()}
+  return lastLocal(q);
+};
+
+const make=(tag,text,css)=>{const e=document.createElement(tag);e.textContent=text||'';if(css)e.style.cssText=css;return e};
+const panel=make('div','','position:fixed;top:0;right:0;bottom:0;width:85%;max-width:380px;background:#07111cf7;z-index:4;display:none;flex-direction:column;gap:8px;padding:14px;overflow:auto;letter-spacing:0;color:#e4f4ff');
+document.body.appendChild(panel);
+const draw=()=>{
+  panel.textContent='';
+  const close=make('button','✕ Close'),fresh=make('button','＋ New chat');
+  close.onclick=()=>panel.style.display='none';
+  fresh.onclick=()=>{if(busy)return;show(String(Date.now()),[]);panel.style.display='none'};
+  panel.append(close,fresh,make('b','History'));
+  list.forEach(s=>{
+    const row=make('div','','display:flex;gap:6px;flex:none');
+    const open=make('button',s.title+' · '+s.time,'flex:1;text-align:left');
+    const del=make('button','🗑');
+    open.onclick=()=>{if(busy)return;show(s.id,s.msgs);panel.style.display='none'};
+    del.onclick=()=>{
+      if(busy||!confirm('Delete this chat?'))return;
+      list=list.filter(x=>x.id!==s.id);keep();
+      if(s.id===sid)show(String(Date.now()),[]);
+      draw();
+    };
+    row.append(open,del);panel.appendChild(row);
+  });
+};
+const clock=make('button','🕒');
+clock.onclick=()=>{draw();panel.style.display='flex'};
+const painted=[...document.querySelectorAll('.hot')].find(b=>b.textContent==='History');
+if(painted)painted.onclick=clock.onclick;
+else document.querySelector('header .row').appendChild(clock);
+sync();show(String(Date.now()),[]);
+}
 </script>
 </body>
 </html>
