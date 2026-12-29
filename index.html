@@ -915,7 +915,7 @@ ask=async q=>{
 };
 }
    </script>
-<script>
+<script type="off">
  /* CAP add-on: free voice, tap to interrupt, Projects, Memory */
 (() => {
 /* 1. Free phone voice, sentence by sentence (no ElevenLabs) */
@@ -1081,6 +1081,217 @@ $('forget').addEventListener('click', () => {
   pid = '';
   saveProjects();
   put('pid', '');
+});
+})();
+</script>
+<script>
+ /* CAP add-on v2 */
+(() => {
+const ICON = {
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10.5h18"/>',
+  brain: '<path d="M12 5a3 3 0 0 0-6 .5A3 3 0 0 0 4 11a3.5 3.5 0 0 0 2 6 3 3 0 0 0 6 1zM12 5a3 3 0 0 1 6 .5 3 3 0 0 1 2 5.500 3.5 3.500 0 0 1-2 6 3 3 0 0 1-6 1zM12 5v13"/>'
+};
+const icon = name => {
+  const t = document.createElement('template');
+  t.innerHTML = '<svg class="ic" viewBox="0 0 24 24">' + ICON[name] + '</svg>';
+  return t.content.firstChild;
+};
+const button = (text, fn) => { const b = el('button', text); b.onclick = fn; return b; };
+const row = (...items) => { const r = el('div', '', 'row'); r.append(...items); return r; };
+const heading = (name, title, sub) => {
+  const h = el('div', '', 'h'), t = el('div');
+  t.append(el('b', title), el('small', sub));
+  h.append(icon(name), t);
+  return h;
+};
+const box = (...items) => { const d = el('div', '', 'box'); d.append(...items); return d; };
+
+/* Projects and chats */
+let projects = load('projects');
+let pid = get('pid') || '';
+const saveProjects = () => put('projects', JSON.stringify(projects));
+
+const oldAdd = add;
+add = function (t, me, img) {
+  const before = cur;
+  oldAdd(t, me, img);
+  if (cur !== before) { cur.pid = pid; save(); }
+};
+const oldAsk = ask;
+ask = async function (q) {
+  const p = projects.find(x => x.id === (cur && cur.pid));
+  if (!p) return oldAsk(q);
+  const real = facts;
+  const earlier = sessions.filter(s => s.pid === p.id && s.id !== cur.id).slice(0, 3).map(s => s.title);
+  facts = [...real, 'Current project: ' + p.name + '. Notes: ' + (p.notes || 'none') + '. Earlier chats: ' + earlier.join(', ')];
+  try { await oldAsk(q); } finally { facts = real; }
+};
+
+/* Screens */
+const panel = (id, title, back) => {
+  const d = el('div', '', 's'), head = el('header'), body = el('div');
+  d.id = id;
+  head.append(button('←', back), el('b', title), el('span'));
+  head.firstChild.className = 'round';
+  head.lastChild.style.width = '50px';
+  body.style.cssText = 'display:flex;flex-direction:column;gap:11px';
+  d.append(head, body);
+  document.body.append(d);
+  return body;
+};
+const projBody = panel('projects', 'Projects', () => open('menu'));
+const memBody = panel('memory', 'Memory', () => open('settings'));
+
+const use = id => {
+  stop();
+  pid = id;
+  put('pid', id);
+  cur = sessions.find(s => (s.pid || '') === id) || null;
+  show();
+  close();
+};
+const projectBox = (p) => {
+  const id = p ? p.id : '';
+  const count = sessions.filter(s => (s.pid || '') === id).length;
+  const d = box(heading('folder', p ? p.name : 'General chat', count + (count === 1 ? ' chat' : ' chats')));
+  if (p && p.notes) d.append(el('small', p.notes));
+  const buttons = [button(id === pid ? 'Active' : 'Open', () => use(id))];
+  if (p) buttons.push(
+    button('Notes', () => {
+      const n = prompt('What should Cap know about this project?', p.notes);
+      if (n !== null) { p.notes = n; saveProjects(); drawProjects(); }
+    }),
+    button('Delete', () => {
+      if (!confirm('Delete project "' + p.name + '"?')) return;
+      projects = projects.filter(x => x !== p);
+      saveProjects();
+      if (pid === p.id) { pid = ''; put('pid', ''); }
+      drawProjects();
+    }));
+  const r = row(...buttons);
+  [...r.children].forEach(b => b.style.flex = '1');
+  d.append(r);
+  if (id === pid) d.style.cssText = 'border-color:#7de3ea;box-shadow:0 0 14px #7de3ea66';
+  return d;
+};
+function drawProjects() {
+  projBody.textContent = '';
+  const input = el('input');
+  input.placeholder = 'Project name';
+  const create = button('Create', () => {
+    const name = input.value.trim();
+    if (!name) return;
+    const p = { id: String(Date.now()), name, notes: '' };
+    projects.push(p);
+    saveProjects();
+    use(p.id);
+  });
+  projBody.append(box(heading('folder', 'New project', 'Keep each topic in its own space'), row(input, create)));
+  projBody.append(projectBox(null), ...projects.map(projectBox));
+}
+function drawMemory() {
+  memBody.textContent = '';
+  const input = el('input');
+  input.placeholder = 'Add something to remember';
+  const keep = () => { put('facts', JSON.stringify(facts)); drawMemory(); };
+  const list = facts.map((f, i) => row(el('span', f), button('Delete', () => { facts.splice(i, 1); keep(); })));
+  memBody.append(
+    box(heading('brain', 'Remembered', facts.length + ' saved'),
+      row(input, button('Save', () => { if (input.value.trim()) { facts.push(input.value.trim()); keep(); } })),
+      ...list),
+    box(heading('folder', 'Recent conversations', 'Latest 10'),
+      ...sessions.slice(0, 10).map(s => el('small', s.title + ' (' + s.time + ')'))));
+}
+
+/* Menu card with icon */
+const card = button('', () => { drawProjects(); open('projects'); });
+card.className = 'card';
+card.append(icon('folder'), el('b', 'Projects'), el('small', 'Separate chats for each project'));
+$('msettings').before(card);
+
+/* Memory and interrupt switch inside Settings */
+const bargeOn = () => get('barge') !== '0';
+const toggle = button('', () => { put('barge', bargeOn() ? '0' : '1'); label(); });
+const label = () => toggle.textContent = 'Interrupt by speaking: ' + (bargeOn() ? 'ON' : 'OFF');
+label();
+$('backchat').before(
+  box(heading('brain', 'Memory', 'See and manage what Cap remembers'),
+    button('Open Memory', () => { drawMemory(); open('memory'); })),
+  box(heading('brain', 'Voice Interruption', 'Speak while Cap is talking. Earphones work best'), toggle));
+
+$('forget').addEventListener('click', () => {
+  if (facts.length || sessions.length) return;
+  projects = []; pid = ''; saveProjects(); put('pid', '');
+});
+
+/* Voice with interruption */
+const words = t => t.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+const STOP = ['stop', 'wait', 'ruko', 'ruk', 'रुको'];
+function bargeIn(own, mine) {
+  if (!SR || !talking || rec || !bargeOn()) return;
+  const r = rec = new SR();
+  r.lang = $('lang').value;
+  r.interimResults = true;
+  let cut = false, heard = [];
+  r.onresult = e => {
+    const said = words(e.results[e.results.length - 1][0].transcript);
+    const fresh = said.filter(w => !own.has(w));
+    if (!cut && (fresh.some(w => STOP.includes(w)) || (fresh.length > 1 && fresh.length > said.length / 2))) {
+      cut = true;
+      hush();
+      setState('listening');
+    }
+    if (cut) heard = said.slice(said.findIndex(w => !own.has(w)));
+  };
+  r.onend = () => {
+    if (rec === r) rec = null;
+    if (!talking) return;
+    if (cut) {
+      if (heard.length && !(heard.length === 1 && STOP.includes(heard[0]))) handle(heard.join(' '));
+      else listen();
+    } else if (mine === turn && state === 'speaking') setTimeout(() => bargeIn(own, mine), 250);
+    else listen();
+  };
+  try { r.start(); } catch (e) { rec = null; }
+}
+say = function (text) {
+  hush();
+  const mine = turn;
+  const clean = text.replace(/https?:\/\/\S+|[*#`_$\\]|\p{Extended_Pictographic}/gu, '');
+  const parts = [];
+  for (const s of clean.match(/.+?(?:[.!?।](?=\s|$)|\n|$)/g) || []) {
+    const last = parts.length - 1;
+    if (last >= 0 && (parts[last] + s).length < 160) parts[last] += s;
+    else parts.push(s);
+  }
+  const done = () => {
+    if (mine !== turn) return;
+    setState('idle');
+    if (rec) rec.abort(); else listen();
+  };
+  if (!window.speechSynthesis || !parts.length) return done();
+  const lang = /[\u0900-\u097F]/.test(clean) ? 'hi-IN' : $('lang').value;
+  setState('speaking');
+  let i = 0;
+  const next = () => {
+    if (mine !== turn) return;
+    if (i >= parts.length) return done();
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    u.lang = lang;
+    u.rate = +$('speed').value;
+    u.volume = +$('vol').value;
+    u.pitch = $('tone').value === 'f' ? 1.15 : 0.8;
+    u.onend = u.onerror = next;
+    speechSynthesis.speak(u);
+  };
+  next();
+  bargeIn(new Set(words(clean)), mine);
+};
+document.addEventListener('pointerdown', e => {
+  if (!talking || state !== 'speaking' || e.target.closest('#stop')) return;
+  hush();
+  setState('idle');
+  if (rec) rec.abort(); else listen();
 });
 })();
 </script>
