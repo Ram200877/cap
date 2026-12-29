@@ -1600,4 +1600,16 @@ body.voice #chat .msg::before{content:"";position:absolute;left:14px;top:13px;wi
 <script>
 {const oldState=setState;setState=s=>{oldState(s);document.body.dataset.v=s}}
 </script>
+<style>
+body.voice #chat{top:auto;bottom:232px;width:min(80vw,400px);max-height:13vh}
+body.voice #chat .msg{font-size:13.5px;line-height:1.4;color:#fff}
+body.voice #bot,body.voice[data-v=speaking] #bot,body.chat #bot{animation:float 3s ease-in-out infinite}
+body.voice[data-v=speaking] #bot{animation-duration:1.2s}
+@keyframes float{
+  0%,100%{translate:0 0;scale:1}
+  25%{translate:-3px -4px;scale:1.02}
+  50%{translate:0 -6px;scale:1.04}
+  75%{translate:3px -3px;scale:1.02}
+}
+</style>
 </body></html>
