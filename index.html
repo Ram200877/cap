@@ -1295,21 +1295,135 @@ document.addEventListener('pointerdown', e => {
 });
 })();
 </script>
- <script>
+<script>
+/* STAGE 3: reset, study mode, voices, sources, habits */
 {
-const oldFetch = window.fetch;
-window.fetch = (url, opt) => {
-  if (talking && String(url).includes(':generateContent')) {
-    const b = JSON.parse(opt.body);
-    b.systemInstruction.parts.push({ text: 'Speak like a normal, friendly Indian man. If the user speaks Hindi or Hinglish, reply in natural Hindi written only in Devanagari, using male verb forms. If the user speaks English, use simple Indian English. Keep it to 1-2 short sentences.' });
-    opt = { ...opt, body: JSON.stringify(b) };
-  }
-  return oldFetch(url, opt);
+const json_=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
+let habits=json_('habits',{n:0,hindi:0,short:0,long:0,topics:{}}),sources=[];
+const lastMsg=()=>((cur&&[...cur.msgs].reverse().find(m=>m.me))||{}).t||'';
+
+/* male and female voices */
+const nativeSpeak=window.SpeechSynthesis&&SpeechSynthesis.prototype.speak.bind(speechSynthesis);
+if(nativeSpeak)speechSynthesis.speak=u=>{
+  const female=$('tone').value==='f';
+  const same=speechSynthesis.getVoices().filter(v=>v.lang.replace('_','-')===u.lang);
+  const v=same.find(v=>female?/female|heera|swara|kalpana|neerja|zira/i.test(v.name):/\bmale|hemant|ravi|madhur|prabhat|david/i.test(v.name));
+  if(v)u.voice=v;
+  u.pitch=v?1:female?1.25:.7;
+  nativeSpeak(u);
 };
-if (window.speechSynthesis) {
-  const oldSpeak = speechSynthesis.speak.bind(speechSynthesis);
-  speechSynthesis.speak = u => { u.pitch = 1; oldSpeak(u); };
+
+/* Study mode */
+const book='<svg class="ic" viewBox="0 0 24 24"><path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/></svg>';
+all('.modes').forEach(bar=>{
+  const b=el('button','📚 Study');b.dataset.m='study';b.onclick=()=>setMode('study');
+  bar.append(b);bar.firstElementChild.style.display='none';
+});
+const oldMode=setMode;
+setMode=m=>{oldMode(m);if(m==='study')$('mode').innerHTML=book};
+$('mode').onclick=()=>setMode(mode==='friend'?'pro':mode==='pro'?'study':'friend');
+setMode(mode);
+
+/* double-tap the hologram: back to centre, ready for a new message */
+let tapped=0;
+$('bot').addEventListener('pointerup',()=>{
+  const now=Date.now(),twice=now-tapped<350;tapped=now;
+  if(!twice||talking||!document.body.className)return;
+  const cv=$('bot'),a=cv.getBoundingClientRect();
+  cur=null;show();
+  const b=cv.getBoundingClientRect();
+  if(cv.animate)cv.animate([{translate:(a.x+a.width/2-b.x-b.width/2)+'px '+(a.y+a.height/2-b.y-b.height/2)+'px',scale:a.width/b.width},{translate:'0px 0px',scale:1}],{duration:600,easing:'ease-in-out'});
+  $('text').focus();
+});
+
+/* search credits and warnings */
+const month=()=>new Date().toISOString().slice(0,7);
+let used=json_('credits',{});
+if(used.m!==month())used={m:month(),n:0,limit:1000};
+let warned=0;
+const warn=()=>{
+  const left=used.limit-used.n;
+  if(left>used.limit*.2||Date.now()-warned<36e5)return;
+  warned=Date.now();
+  note(left>0?'Warning: search credits are getting low (about '+left+' left this month).':'Warning: search credits are over until next month.');
+};
+const prevFetch=window.fetch;
+const checkUsage=async()=>{
+  if(!get('tkey'))return;
+  try{
+    const d=await(await prevFetch('https://api.tavily.com/usage',{headers:{Authorization:'Bearer '+get('tkey')}})).json();
+    const n=d.account?.plan_usage??d.key?.usage,limit=d.account?.plan_limit??d.key?.limit;
+    if(typeof n==='number'){used={m:month(),n,limit:limit||1000};put('credits',JSON.stringify(used));warn()}
+  }catch(e){}
+};
+setTimeout(checkUsage,3000);
+
+/* habits */
+const TOPICS={study:/study|exam|maths?|science|chapter|homework/i,coding:/code|html|python|program/i,news:/news|trend|latest/i,movies:/movie|show|song|bigg boss/i,sports:/cricket|match|score|football/i};
+const oldAdd=add;
+add=(t,me,img)=>{
+  oldAdd(t,me,img);
+  if(!me||img)return;
+  habits.n++;
+  if(/[\u0900-\u097F]|\b(kya|hai|kaise|mujhe|batao|nahi)\b/i.test(t))habits.hindi++;
+  if(/short|brief|one line|straight/i.test(t))habits.short++;
+  if(/detail|explain|step/i.test(t))habits.long++;
+  for(const k in TOPICS)if(TOPICS[k].test(t))habits.topics[k]=(habits.topics[k]||0)+1;
+  put('habits',JSON.stringify(habits));
+};
+const summary=()=>{
+  const top=Object.entries(habits.topics).filter(x=>x[1]>1).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0]);
+  return [top.length?'often asks about '+top.join(', '):'',habits.hindi>habits.n*.4?'often writes in Hindi or Hinglish':'',habits.short>habits.long+1?'prefers short answers':habits.long>habits.short+1?'likes detailed steps':''].filter(Boolean).join('; ')||'still learning';
+};
+
+/* more than one source */
+const oldLive=live;
+live=async q=>{
+  sources=[];
+  let out='';
+  try{out=await oldLive(q)}catch(e){out='Web search failed.'}
+  if(/\b(who|when|where|which|capital|population|history|meaning of|what is|what are)\b/i.test(q)&&!/weather|time|date|my /i.test(q))try{
+    const r=await fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=2&prop=extracts&exintro=1&explaintext=1&gsrsearch='+encodeURIComponent(q),{signal:AbortSignal.timeout(5000)});
+    const pages=Object.values((await r.json()).query?.pages||{});
+    if(pages.length){sources.push('Wikipedia');out+=' Wikipedia: '+pages.map(p=>p.title+': '+p.extract.slice(0,500)).join(' | ')}
+  }catch(e){}
+  return out;
+};
+
+window.fetch=async(url,opt)=>{
+  const u=String(url);
+  if(u.includes('api.tavily.com/search')){
+    warn();
+    const r=await prevFetch(url,opt);
+    if(r.ok){
+      used.n++;put('credits',JSON.stringify(used));
+      r.clone().json().then(d=>d.results.slice(0,3).forEach(x=>{try{sources.push(new URL(x.url).hostname.replace('www.',''))}catch(e){}})).catch(()=>{});
+      warn();
+    }else if([429,432,433].includes(r.status)){used.n=used.limit;warned=0;warn()}
+    return r;
+  }
+  if(u.includes(':generateContent')){
+    const b=JSON.parse(opt.body),female=$('tone').value==='f';
+    let text='Speak about yourself as '+(female?'female':'male')+'. Habits of this user (adapt to them, do not mention them): '+summary()+'.';
+    if(sources.length)text+=' Compare the sources, say if they disagree'+(talking?'.':', and end with one line "Sources: '+[...new Set(sources)].join(', ')+'".');
+    if(mode==='study'){
+      text+=' STUDY MODE, this overrides earlier style rules: be friendly and professional. Give the straight answer first, with no filler or jokes. Follow every instruction in the user message exactly, including length and format. Use simple student language, and steps only where needed. Double-check facts and calculations. If unsure, say so.';
+      b.generationConfig={temperature:.2};
+      if(!talking)url=u.replace(/gemini-3\.[15]-flash-lite/,'gemini-flash-latest');
+    }
+    b.systemInstruction.parts.push({text});
+    opt={...opt,body:JSON.stringify(b)};
+    if(mode==='study'&&!talking)opt.signal=AbortSignal.timeout(30000);
+  }
+  return prevFetch(url,opt);
+};
+
+/* show habits in Settings */
+const card=el('div','','box'),info=el('small'),clear=el('button','Clear habits');
+const draw=()=>info.textContent='Cap has noticed: '+summary()+'. Search credits used: about '+used.n+' of '+used.limit+'.';
+clear.onclick=()=>{habits={n:0,hindi:0,short:0,long:0,topics:{}};put('habits',JSON.stringify(habits));draw()};
+card.append(el('b','My Habits'),info,clear);$('backchat').before(card);
+$('msettings').addEventListener('click',()=>{draw();checkUsage().then(draw)});
 }
-}
-  </script>
+</script>
 </body></html>
