@@ -1427,11 +1427,17 @@ $('msettings').addEventListener('click',()=>{draw();checkUsage().then(draw)});
 </script>
 <style>
 @media (min-width:900px) and (orientation:landscape){
+  :root{--wall:url(pc-bg.webp)}
   .page,.s{max-width:none}
-  .page>*,.s:not(#menu)>*{width:100%;max-width:none;margin-left:auto;margin-right:auto}
+  .s:not(#menu)>*{width:100%;max-width:900px;margin-left:auto;margin-right:auto}
   .s{justify-content:flex-start}
-  #bot,.voice #bot{width:100vw}
-  .chat #bot{left:20px;width:120px}
+  #bot,.voice #bot{top:96px;width:100vw;height:calc(100vh - 180px)}
+  .chat #bot{left:20px;top:96px;width:120px;height:140px}
+  .page header #logo{width:70px;height:70px}
+  .page header b{font-size:36px}
+  .page header small{font-size:15px}
+  body::before{content:"";position:fixed;inset:0;z-index:-1;background:url(pc-bg.webp) center/cover;animation:drift 30s ease-in-out infinite alternate}
+  @keyframes drift{from{transform:scale(1)}to{transform:scale(1.15) translate(-3%,-2%)}}
 }
 </style>
 </body></html>
