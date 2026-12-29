@@ -1542,44 +1542,50 @@ window.fetch=async(url,opt)=>{
   }
   return prevFetch(url,plainOpt);
 };
-
 /* voice screen visuals */
+(() => {
 const css=document.createElement('style');
 css.textContent=`
-#vfx,#aura{position:fixed;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
-body.voice{--c:#5fe8ff}
-body.voice[data-v=listening]{--c:#ff5fc4}
-body.voice[data-v=thinking]{--c:#ffd23d}
-body.voice[data-v=speaking]{--c:#ff8a3d}
-#aura{left:0;right:0;margin:auto;top:22%;width:min(90vw,58vh);aspect-ratio:1;border-radius:50%;z-index:0;background:radial-gradient(circle,var(--c),transparent 68%)}
-#vfx{left:0;right:0;margin:auto;bottom:calc(5.5vh + 100px);width:min(84vw,480px);height:44px;display:flex;align-items:center;justify-content:space-between;z-index:2;pointer-events:auto}
-#vfx i{width:4px;height:100%;border-radius:4px;background:var(--c);transform:scaleY(.12)}
-body.voice #vfx,body.voice #aura{opacity:.9;visibility:visible}
-body.voice #aura{opacity:.22;animation:aura 2.4s ease-in-out infinite}
-body.voice[data-v=speaking] #aura{animation-duration:.55s}
-body.voice[data-v=speaking] #vfx i{animation:bar .5s ease-in-out infinite alternate}
-body.voice[data-v=listening] #vfx i{animation:bar 1s ease-in-out infinite alternate}
-body.voice[data-v=thinking] #vfx i{animation:bar .8s linear infinite alternate}
-body.voice[data-v=speaking] #bot{animation:talk .9s ease-in-out infinite}
-body.voice[data-v=listening] #bot{animation:breathe 2s ease-in-out infinite}
-body.voice[data-v=thinking] #bot{animation:breathe .9s ease-in-out infinite}
-@keyframes bar{to{transform:scaleY(1)}}
-@keyframes aura{50%{opacity:.5;scale:1.15}}
-@keyframes talk{25%{scale:1.1;translate:0 -8px}50%{scale:.95;translate:5px 0}75%{scale:1.06;translate:-5px 6px}}
-@keyframes breathe{50%{scale:1.05;translate:0 -6px}}
-body.voice #chat{position:fixed;left:0;right:0;top:auto;bottom:calc(5.5vh + 156px);margin:auto;width:min(90vw,560px);max-width:none;max-height:15vh;overflow:auto;z-index:2}
-body.voice #chat .msg{align-self:center;max-width:100%;text-align:center;background:#0b1826f2}
-body.voice #bot{top:13%;height:46%}
-body.voice #aura{top:18%;width:min(90vw,44vh)}`;
+body.voice #bot{left:50%;top:13vh;height:46vh;pointer-events:none;animation:breathe 2.4s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:translateX(-50%) scale(.93)}50%{transform:translateX(-50%) scale(1.07)}}
+body.voice #chat{position:fixed;left:0;right:0;top:auto;bottom:230px;margin:auto;width:min(90vw,620px);max-width:none;max-height:17vh;overflow:auto}
+body.voice #chat .msg{max-width:100%;background:#1c2a44dd;border:1px solid #b98cf0;box-shadow:0 0 18px #7a8cff55}
+#wave{position:fixed;left:0;bottom:130px;width:100%;height:90px;z-index:2;pointer-events:none;display:none}
+body.voice #wave{display:block}
+body.voice #status{position:fixed;left:0;right:0;bottom:104px}
+body.voice #stop{position:fixed;left:0;right:0;bottom:24px;margin:0 auto;width:220px;height:66px;border-radius:40px;font-size:22px;box-shadow:0 0 26px #ff5f6f99}
+#enter{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:#030a14;pointer-events:none;animation:fade 1.4s forwards}
+#enter i{width:120px;height:120px;border-radius:50%;border:3px solid #b98cf0;box-shadow:0 0 30px #7de3ea;animation:ring 1.4s ease-out forwards}
+@keyframes ring{from{transform:scale(0)}to{transform:scale(7);opacity:0}}
+@keyframes fade{70%{opacity:1}to{opacity:0}}`;
 document.head.appendChild(css);
-const aura=el('div'),vfx=el('div');aura.id='aura';vfx.id='vfx';
-for(let i=0;i<28;i++){const b=el('i');b.style.animationDelay=(-(i*137%500)/1000)+'s';vfx.append(b)}
-document.body.append(aura,vfx);
-const prevState=setState;
-setState=s=>{
-  prevState(s);document.body.dataset.v=s;
-  if(s==='speaking')$('status').textContent='Speaking… tap the hologram to interrupt';
+const cv=el('canvas');cv.id='wave';document.body.append(cv);
+const g=cv.getContext('2d');
+let amp=.2,last=0;
+const wave=ms=>{
+  requestAnimationFrame(wave);
+  if(!talking||ms-last<40)return;last=ms;
+  const W=cv.width=cv.clientWidth,H=cv.height=cv.clientHeight;
+  const goal=state==='speaking'?.6+.35*Math.abs(Math.sin(ms/170)):state==='listening'?.45:.15;
+  amp+=(goal-amp)*.2;
+  ['#ff4fb0','#5fe8ff','#a06bff'].forEach((c,k)=>{
+    g.strokeStyle=c;g.beginPath();
+    for(let x=0;x<=W;x+=6){
+      const y=H/2+Math.sin(x/W*14+ms/220+k*2)*Math.sin(Math.PI*x/W)*H*.45*amp;
+      x?g.lineTo(x,y):g.moveTo(x,y);
+    }
+    g.stroke();
+  });
 };
+requestAnimationFrame(wave);
+window.addEventListener('pointerdown',e=>{if(talking&&state==='speaking')e.stopPropagation()},true);
+$('dots').onclick=()=>open('menu');
+$('clock').onclick=()=>{history_();open('hist')};
+$('mic').onclick=$('mvoice').onclick=()=>{
+  const d=el('div');d.id='enter';d.append(el('i'));document.body.append(d);
+  setTimeout(()=>d.remove(),1500);talk();
+};
+})();
 }
 </script>
 </body></html>
