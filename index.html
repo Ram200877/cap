@@ -1312,4 +1312,39 @@ if (window.speechSynthesis) {
 }
 }
  </script>
+ <script>
+{
+const LOUD = 0.06; // higher = you must speak louder
+let stream, ctx, an, peak = 0, opening = false;
+setInterval(async () => {
+  if (talking && !stream && !opening) {
+    opening = true;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { noiseSuppression: true, autoGainControl: false } });
+      ctx = new AudioContext();
+      an = ctx.createAnalyser();
+      ctx.createMediaStreamSource(stream).connect(an);
+    } catch (e) {}
+    opening = false;
+  }
+  if (!talking && stream) {
+    stream.getTracks().forEach(t => t.stop());
+    ctx.close();
+    stream = an = null;
+  }
+  if (an) {
+    const d = new Float32Array(an.fftSize);
+    an.getFloatTimeDomainData(d);
+    peak = Math.max(peak, Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length));
+  }
+}, 100);
+const oldState = setState;
+setState = s => { if (s === 'listening') peak = 0; oldState(s); };
+const oldHandle = handle;
+handle = q => {
+  if (talking && an && ctx.state === 'running' && peak < LOUD) return setTimeout(listen, 0);
+  oldHandle(q);
+};
+}
+ </script>
 </body></html>
