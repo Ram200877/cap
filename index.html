@@ -915,4 +915,173 @@ ask=async q=>{
 };
 }
    </script>
+<script>
+ /* CAP add-on: free voice, tap to interrupt, Projects, Memory */
+(() => {
+/* 1. Free phone voice, sentence by sentence (no ElevenLabs) */
+say = function (text) {
+  hush();
+  const mine = turn;
+  const clean = text.replace(/https?:\/\/\S+|[*#`_]|\p{Extended_Pictographic}/gu, '');
+  const parts = [];
+  for (const s of clean.match(/.+?(?:[.!?।](?=\s|$)|\n|$)/g) || []) {
+    const last = parts.length - 1;
+    if (last >= 0 && (parts[last] + s).length < 160) parts[last] += s;
+    else parts.push(s);
+  }
+  const done = () => { if (mine !== turn) return; setState('idle'); listen(); };
+  if (!window.speechSynthesis || !parts.length) return done();
+  const lang = /[\u0900-\u097F]/.test(clean) ? 'hi-IN' : $('lang').value;
+  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === lang && v.localService);
+  setState('speaking');
+  let i = 0;
+  const next = () => {
+    if (mine !== turn) return;
+    if (i >= parts.length) return done();
+    const u = new SpeechSynthesisUtterance(parts[i++]);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.rate = +$('speed').value;
+    u.volume = +$('vol').value;
+    u.pitch = $('tone').value === 'f' ? 1.15 : 0.8;
+    u.onend = u.onerror = next;
+    speechSynthesis.speak(u);
+  };
+  next();
+};
+
+/* 2. Tap the screen while Cap is speaking to interrupt */
+document.addEventListener('pointerdown', e => {
+  if (!talking || state !== 'speaking' || e.target.closest('#stop')) return;
+  hush();
+  setState('idle');
+  listen();
+});
+
+/* 3. Projects */
+let projects = load('projects');
+let pid = get('pid') || '';
+const saveProjects = () => put('projects', JSON.stringify(projects));
+
+const oldAdd = add;
+add = function (t, me, img) {
+  const before = cur;
+  oldAdd(t, me, img);
+  if (cur !== before) { cur.pid = pid; save(); }
+};
+
+const oldAsk = ask;
+ask = async function (q) {
+  const p = projects.find(x => x.id === (cur && cur.pid));
+  if (!p) return oldAsk(q);
+  const real = facts;
+  const earlier = sessions.filter(s => s.pid === p.id && s.id !== cur.id).slice(0, 3).map(s => s.title);
+  facts = [...real, 'Current project: ' + p.name + '. Project notes: ' + (p.notes || 'none') + '. Earlier chats: ' + earlier.join(', ')];
+  try { await oldAsk(q); } finally { facts = real; }
+};
+
+/* 4. Screens */
+const panel = (id, title) => {
+  const d = el('div', '', 's');
+  d.id = id;
+  const head = el('header'), x = el('button', '✕', 'round');
+  x.onclick = close;
+  head.append(x, el('b', title), el('span'));
+  const body = el('div');
+  body.style.cssText = 'display:flex;flex-direction:column;gap:10px';
+  d.append(head, body);
+  document.body.append(d);
+  return body;
+};
+const projBody = panel('projects', 'Projects');
+const memBody = panel('memory', 'Memory');
+
+const button = (text, fn) => { const b = el('button', text); b.onclick = fn; return b; };
+const row = (...items) => { const r = el('div', '', 'row'); r.append(...items); return r; };
+const small = b => { b.style.flex = 'none'; return b; };
+
+const use = id => {
+  stop();
+  pid = id;
+  put('pid', id);
+  cur = sessions.find(s => (s.pid || '') === id) || null;
+  show();
+  close();
+};
+
+function drawProjects() {
+  projBody.textContent = '';
+  const input = el('input');
+  input.placeholder = 'New project name';
+  projBody.append(row(input, small(button('Create', () => {
+    const name = input.value.trim();
+    if (!name) return;
+    const p = { id: String(Date.now()), name, notes: '' };
+    projects.push(p);
+    saveProjects();
+    use(p.id);
+  }))));
+  const general = button('General chat', () => use(''));
+  if (!pid) general.className = 'sel';
+  projBody.append(general);
+  for (const p of projects) {
+    const open_ = button(p.name, () => use(p.id));
+    if (p.id === pid) open_.className = 'sel';
+    projBody.append(row(open_,
+      small(button('Notes', () => {
+        const n = prompt('What should Cap know about this project?', p.notes);
+        if (n !== null) { p.notes = n; saveProjects(); }
+      })),
+      small(button('Delete', () => {
+        if (!confirm('Delete project "' + p.name + '"?')) return;
+        projects = projects.filter(x => x !== p);
+        saveProjects();
+        if (pid === p.id) { pid = ''; put('pid', ''); }
+        drawProjects();
+      }))));
+  }
+}
+
+function drawMemory() {
+  memBody.textContent = '';
+  const input = el('input');
+  input.placeholder = 'Add something to remember';
+  memBody.append(row(input, small(button('Save', () => {
+    if (!input.value.trim()) return;
+    facts.push(input.value.trim());
+    put('facts', JSON.stringify(facts));
+    drawMemory();
+  }))));
+  const section = (title, lines) => {
+    memBody.append(el('b', title));
+    if (!lines.length) memBody.append(el('span', 'Nothing yet.'));
+    else memBody.append(...lines);
+  };
+  section('Important information', facts.map((f, i) => row(el('span', f), small(button('Delete', () => {
+    facts.splice(i, 1);
+    put('facts', JSON.stringify(facts));
+    drawMemory();
+  })))));
+  section('Projects', projects.map(p => el('span', p.name + (p.notes ? ': ' + p.notes : ''))));
+  section('Recent conversations', sessions.slice(0, 10).map(s => el('span', s.title + ' (' + s.time + ')')));
+}
+
+const card = (title, sub, fn) => {
+  const b = button('', fn);
+  b.className = 'card';
+  b.append(el('b', title), el('small', sub));
+  $('msettings').before(b);
+};
+card('Projects', 'Separate chats for each project', () => { drawProjects(); open('projects'); });
+card('Memory', 'What Cap remembers', () => { drawMemory(); open('memory'); });
+
+$('forget').addEventListener('click', () => {
+  if (facts.length || sessions.length) return;
+  projects = [];
+  pid = '';
+  saveProjects();
+  put('pid', '');
+});
+})();
+</script>
 </body></html>
