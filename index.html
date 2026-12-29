@@ -1409,8 +1409,7 @@ window.fetch=async(url,opt)=>{
     if(mode==='study'){
       text+=' STUDY MODE, this overrides earlier style rules: be friendly and professional. Give the straight answer first, with no filler or jokes. Follow every instruction in the user message exactly, including length and format. Use simple student language, and steps only where needed. Double-check facts and calculations. If unsure, say so.';
       b.generationConfig={temperature:.2};
-      if(!talking)url=u.replace(/gemini-3\.[15]-flash-lite/,'gemini-flash-latest');
-    }
+     }
     b.systemInstruction.parts.push({text});
     opt={...opt,body:JSON.stringify(b)};
     if(mode==='study'&&!talking)opt.signal=AbortSignal.timeout(30000);
