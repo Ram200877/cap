@@ -1588,4 +1588,16 @@ $('mic').onclick=$('mvoice').onclick=()=>{
 })();
 }
 </script>
+ <style>
+#enter{display:none}
+body.voice #bot{top:14vh;height:44vh;animation:none;transform:translateX(-50%)}
+body.voice[data-v=speaking] #bot{animation:shake .6s ease-in-out infinite}
+@keyframes shake{0%,100%{transform:translateX(-50%)}25%{transform:translateX(calc(-50% - 3px))}75%{transform:translateX(calc(-50% + 3px))}}
+body.voice #chat{top:59vh;bottom:auto;width:min(82vw,420px);max-height:11vh}
+body.voice #chat .msg{position:relative;padding:10px 14px 10px 42px;font-size:14px;text-align:left;background:#1c2a4466;-webkit-backdrop-filter:blur(10px)!important;backdrop-filter:blur(10px)!important;border:1px solid #b98cf088;border-radius:16px;box-shadow:0 0 14px #7a8cff44}
+body.voice #chat .msg::before{content:"";position:absolute;left:14px;top:13px;width:18px;height:16px;background:repeating-linear-gradient(90deg,#b98cf0 0 2px,transparent 2px 5px)}
+</style>
+<script>
+{const oldState=setState;setState=s=>{oldState(s);document.body.dataset.v=s}}
+</script>
 </body></html>
