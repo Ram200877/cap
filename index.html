@@ -1440,4 +1440,146 @@ $('msettings').addEventListener('click',()=>{draw();checkUsage().then(draw)});
   @keyframes drift{from{transform:scale(1)}to{transform:scale(1.15) translate(-3%,-2%)}}
 }
 </style>
+ <script>
+/* VOICE UPGRADE: fast replies, interrupt, live visuals (phone + PC) */
+{
+const nativeSay=window.SpeechSynthesis&&SpeechSynthesis.prototype.speak.bind(speechSynthesis);
+const STOP=/^(stop|wait|ruko|ruk|bas|रुको|रुक|बस)$/;
+const words=t=>t.toLowerCase().replace(/[.,!?।"']/g,' ').split(/\s+/).filter(Boolean);
+let own=new Set(),quiet=0;
+
+/* one microphone session: ends 1.2s after you stop speaking */
+const hear=()=>{
+  if(!SR||!talking||busy||rec)return;
+  const r=new SR();rec=r;r.lang=$('lang').value;r.interimResults=true;r.continuous=true;
+  let text='',timer=0,done=false,cut=false;
+  r.onresult=e=>{
+    if(done)return;
+    let all_=Array.from(e.results).map(x=>x[0].transcript).join(' ').trim();
+    if(state==='speaking'){
+      const said=words(all_),fresh=said.filter(w=>!own.has(w));
+      if(!(fresh.some(w=>STOP.test(w))||(fresh.length>2&&fresh.length>said.length*.6)))return;
+      cut=true;hush();setState('listening');
+    }
+    if(cut)all_=words(all_).filter(w=>!own.has(w)).join(' ');
+    text=all_;clearTimeout(timer);
+    timer=setTimeout(()=>{
+      if(rec!==r||!talking)return;
+      done=true;rec=null;r.abort();quiet=0;
+      if(!text||words(text).every(w=>STOP.test(w))){setState('idle');hear();return}
+      handle(text);
+    },1200);
+  };
+  r.onerror=e=>{if(e.error==='not-allowed'){stop();note('Note: Please allow the microphone.')}};
+  r.onend=()=>{
+    clearTimeout(timer);
+    if(rec===r)rec=null;
+    if(done||!talking||busy)return;
+    if(text&&state!=='speaking'){quiet=0;handle(text);return}
+    if(state!=='speaking'&&++quiet>6&&get('live')!=='1'){stop();return}
+    setTimeout(hear,250);
+  };
+  if(state!=='speaking')setState('listening');
+  try{r.start()}catch(e){rec=null;setTimeout(hear,500)}
+};
+listen=hear;
+
+/* speak at once, sentence by sentence */
+say=t=>{
+  hush();
+  if(rec){const old=rec;rec=null;old.abort()}
+  const mine=turn;
+  const clean=t.replace(/https?:\/\/\S+|Sources:.*$|[*#`$_\\|]/gm,' ').replace(/\p{Extended_Pictographic}/gu,'').trim();
+  const parts=clean.match(/[^.!?।\n]{1,180}[.!?।\n]*\s*/g)||[];
+  const end=()=>{
+    if(mine!==turn)return;
+    setState('idle');
+    if(rec){const old=rec;rec=null;old.abort()}
+    setTimeout(hear,200);
+  };
+  if(!nativeSay||!parts.length)return end();
+  own=new Set(words(clean));
+  setState('speaking');
+  let i=0;
+  const next=()=>{
+    if(mine!==turn)return;
+    if(i>=parts.length)return end();
+    const u=new SpeechSynthesisUtterance(parts[i++]);
+    u.lang=/[\u0900-\u097F]/.test(clean)?'hi-IN':$('lang').value;
+    u.rate=+$('speed').value;u.volume=+$('vol').value;
+    const female=$('tone').value==='f';
+    const v=speechSynthesis.getVoices().find(v=>v.lang.replace('_','-')===u.lang&&(female?/female|heera|swara|neerja|zira/i:/\bmale|hemant|ravi|madhur|prabhat|david/i).test(v.name));
+    if(v)u.voice=v;
+    u.pitch=v?1:female?1.25:.7;
+    u.onend=u.onerror=next;
+    nativeSay(u);
+  };
+  next();
+  if(get('barge')!=='0')setTimeout(()=>{if(mine===turn&&state==='speaking')hear()},300);
+};
+
+/* tap the hologram or reply to interrupt */
+document.addEventListener('pointerdown',e=>{
+  if(!talking||state!=='speaking'||!(e.target.id==='bot'||e.target.closest('#chat,#vfx')))return;
+  hush();setState('idle');
+  if(rec){const old=rec;rec=null;old.abort()}
+  setTimeout(hear,200);
+});
+
+/* faster thinking while talking */
+const prevLive=live;
+live=q=>talking?Promise.race([prevLive(q),new Promise(ok=>setTimeout(()=>ok(''),2500))]):prevLive(q);
+const prevFetch=window.fetch;
+window.fetch=async(url,opt)=>{
+  if(!talking||!String(url).includes(':generateContent'))return prevFetch(url,opt);
+  const b=JSON.parse(opt.body);
+  b.systemInstruction.parts.push({text:'This is a live spoken chat. Reply like a person talking: 1 or 2 short natural sentences, no lists or symbols.'});
+  const plainOpt={...opt,body:JSON.stringify(b),signal:AbortSignal.timeout(9000)};
+  if(String(url).includes('flash-lite')){
+    const fast={...b,generationConfig:{...b.generationConfig,thinkingConfig:{thinkingLevel:'minimal'}}};
+    const r=await prevFetch(url,{...plainOpt,body:JSON.stringify(fast)});
+    if(r.status!==400)return r;
+  }
+  return prevFetch(url,plainOpt);
+};
+
+/* voice screen visuals */
+const css=document.createElement('style');
+css.textContent=`
+#vfx,#aura{position:fixed;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .3s,visibility .3s}
+body.voice{--c:#5fe8ff}
+body.voice[data-v=listening]{--c:#ff5fc4}
+body.voice[data-v=thinking]{--c:#ffd23d}
+body.voice[data-v=speaking]{--c:#ff8a3d}
+#aura{left:0;right:0;margin:auto;top:22%;width:min(90vw,58vh);aspect-ratio:1;border-radius:50%;z-index:0;background:radial-gradient(circle,var(--c),transparent 68%)}
+#vfx{left:0;right:0;margin:auto;bottom:calc(5.5vh + 100px);width:min(84vw,480px);height:44px;display:flex;align-items:center;justify-content:space-between;z-index:2;pointer-events:auto}
+#vfx i{width:4px;height:100%;border-radius:4px;background:var(--c);transform:scaleY(.12)}
+body.voice #vfx,body.voice #aura{opacity:.9;visibility:visible}
+body.voice #aura{opacity:.22;animation:aura 2.4s ease-in-out infinite}
+body.voice[data-v=speaking] #aura{animation-duration:.55s}
+body.voice[data-v=speaking] #vfx i{animation:bar .5s ease-in-out infinite alternate}
+body.voice[data-v=listening] #vfx i{animation:bar 1s ease-in-out infinite alternate}
+body.voice[data-v=thinking] #vfx i{animation:bar .8s linear infinite alternate}
+body.voice[data-v=speaking] #bot{animation:talk .9s ease-in-out infinite}
+body.voice[data-v=listening] #bot{animation:breathe 2s ease-in-out infinite}
+body.voice[data-v=thinking] #bot{animation:breathe .9s ease-in-out infinite}
+@keyframes bar{to{transform:scaleY(1)}}
+@keyframes aura{50%{opacity:.5;scale:1.15}}
+@keyframes talk{25%{scale:1.1;translate:0 -8px}50%{scale:.95;translate:5px 0}75%{scale:1.06;translate:-5px 6px}}
+@keyframes breathe{50%{scale:1.05;translate:0 -6px}}
+body.voice #chat{position:fixed;left:0;right:0;top:auto;bottom:calc(5.5vh + 156px);margin:auto;width:min(90vw,560px);max-width:none;max-height:15vh;overflow:auto;z-index:2}
+body.voice #chat .msg{align-self:center;max-width:100%;text-align:center;background:#0b1826f2}
+body.voice #bot{top:13%;height:46%}
+body.voice #aura{top:18%;width:min(90vw,44vh)}`;
+document.head.appendChild(css);
+const aura=el('div'),vfx=el('div');aura.id='aura';vfx.id='vfx';
+for(let i=0;i<28;i++){const b=el('i');b.style.animationDelay=(-(i*137%500)/1000)+'s';vfx.append(b)}
+document.body.append(aura,vfx);
+const prevState=setState;
+setState=s=>{
+  prevState(s);document.body.dataset.v=s;
+  if(s==='speaking')$('status').textContent='Speaking… tap the hologram to interrupt';
+};
+}
+</script>
 </body></html>
