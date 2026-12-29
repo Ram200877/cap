@@ -1295,4 +1295,21 @@ document.addEventListener('pointerdown', e => {
 });
 })();
 </script>
+ <script>
+{
+const oldFetch = window.fetch;
+window.fetch = (url, opt) => {
+  if (talking && String(url).includes(':generateContent')) {
+    const b = JSON.parse(opt.body);
+    b.systemInstruction.parts.push({ text: 'Speak like a normal, friendly Indian man. If the user speaks Hindi or Hinglish, reply in natural Hindi written only in Devanagari, using male verb forms. If the user speaks English, use simple Indian English. Keep it to 1-2 short sentences.' });
+    opt = { ...opt, body: JSON.stringify(b) };
+  }
+  return oldFetch(url, opt);
+};
+if (window.speechSynthesis) {
+  const oldSpeak = speechSynthesis.speak.bind(speechSynthesis);
+  speechSynthesis.speak = u => { u.pitch = 1; oldSpeak(u); };
+}
+}
+ </script>
 </body></html>
