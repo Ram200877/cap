@@ -1625,4 +1625,136 @@ body.chat #bot{animation:toChat 1s ease,float 3s ease-in-out 1s infinite}
 @keyframes toVoice{from{left:max(50% - 280px,0px);top:66px;width:120px;height:140px;transform:none}}
 @keyframes toChat{from{left:50%;top:10%;width:min(100vw,560px);height:58%;transform:translateX(-50%)}}
  </style>
+<script>
+/* LIVE VOICE: Gemini 4 Live on the voice screen */
+{
+const URL_='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=';
+let ws=null,mic=null,inCtx=null,outCtx=null,gain=null,ana=null,sources=[],playAt=0,heard='',said='',ready=false,useSearch=true,micLevel=0,tries=0;
+const card=()=>document.querySelector('#vcard p');
+
+const canvas=document.createElement('canvas');canvas.id='lw';document.body.appendChild(canvas);
+const css=document.createElement('style');
+css.textContent='#lw{position:fixed;left:0;right:0;margin:auto;bottom:14vh;width:min(100vw,720px);height:13vh;z-index:2;display:none;pointer-events:none}body.voice #lw{display:block}body.voice #vw{visibility:hidden}';
+document.head.appendChild(css);
+
+const b64=buf=>{let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s)};
+const hushLive=()=>{sources.forEach(s=>{try{s.stop()}catch(e){}});sources=[];playAt=0};
+
+function play(data){
+  const raw=atob(data),n=raw.length>>1,buf=outCtx.createBuffer(1,n,24000),ch=buf.getChannelData(0);
+  for(let i=0;i<n;i++){let v=raw.charCodeAt(2*i)|raw.charCodeAt(2*i+1)<<8;ch[i]=(v>32767?v-65536:v)/32768}
+  const src=outCtx.createBufferSource();src.buffer=buf;src.connect(gain);
+  playAt=Math.max(playAt,outCtx.currentTime+.05);src.start(playAt);playAt+=buf.duration;
+  sources.push(src);state='talk';
+  src.onended=()=>{sources=sources.filter(x=>x!==src);if(!sources.length&&talking)state='listening'};
+}
+
+function saveTurn(){
+  const q=heard.trim(),a=said.trim();heard=said='';
+  if(q)add(q,true);
+  if(a)add(a,false);
+}
+
+function setup(){
+  const female=$('tone').value==='f';
+  const recent=((cur&&cur.msgs)||[]).slice(-6).map(m=>(m.me?'User: ':'You: ')+m.t).join('\n');
+  const text='You are Cap, a '+(female?'female':'male')+' voice assistant having a live spoken chat. '
+    +(mode==='friend'?'Talk like a warm, friendly Indian friend. ':mode==='study'?'Be friendly and professional, give straight, accurate answers and follow instructions exactly. ':'Be professional, polite and clear. ')
+    +'Reply in the language the user speaks. Keep replies short unless asked for more. Call the user Boss only now and then. Date and time: '+new Date()
+    +'. Remember: '+facts.join('; ')+'. Recent chat:\n'+recent;
+  const s={model:'models/gemini-4-live',
+    generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:female?'Achernar':'Puck'}}}},
+    systemInstruction:{parts:[{text}]},inputAudioTranscription:{},outputAudioTranscription:{}};
+  if(useSearch)s.tools=[{googleSearch:{}}];
+  return {setup:s};
+}
+
+function connect(){
+  ready=false;setState('thinking');
+  const sock=new WebSocket(URL_+encodeURIComponent(get('gkey')));ws=sock;
+  sock.onopen=()=>sock.send(JSON.stringify(setup()));
+  sock.onmessage=async e=>{
+    const m=JSON.parse(typeof e.data==='string'?e.data:await e.data.text());
+    if(ws!==sock)return;
+    if(m.setupComplete){ready=true;tries=0;setState('listening');card().textContent='Boliye, main sun rahi hoon…';return}
+    if(m.goAway){sock.close();return}
+    const c=m.serverContent;if(!c)return;
+    if(c.interrupted){hushLive();state='listening';saveTurn()}
+    if(c.inputTranscription){heard+=c.inputTranscription.text||'';if(!said)card().textContent=heard}
+    if(c.outputTranscription){said+=c.outputTranscription.text||'';card().textContent=said}
+    for(const p of c.modelTurn?.parts||[])if(p.inlineData)play(p.inlineData.data);
+    if(c.turnComplete)saveTurn();
+  };
+  sock.onclose=e=>{
+    if(ws!==sock||!talking)return;
+    if(ready&&tries<3){tries++;connect();return}
+    if(!ready&&useSearch){useSearch=false;connect();return}
+    note('Note: Live voice stopped. '+(e.reason||'Check your internet, Gemini key or free limit.'));end();
+  };
+}
+
+async function start(){
+  if(talking)return close();
+  if(!get('gkey'))return note('Note: Add your Gemini key in Settings.');
+  if(!card())return note('Note: Add the voice screen code first.');
+  hush();close();
+  if(cur&&cur.type!=='voice')cur=null;
+  talking=true;show();setState('thinking');card().textContent='Connecting…';
+  try{
+    outCtx=new AudioContext();gain=outCtx.createGain();gain.gain.value=+$('vol').value;
+    ana=outCtx.createAnalyser();ana.fftSize=256;gain.connect(ana);ana.connect(outCtx.destination);
+    inCtx=new AudioContext();
+    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    const node=inCtx.createScriptProcessor(2048,1,1),ratio=inCtx.sampleRate/16000;
+    inCtx.createMediaStreamSource(mic).connect(node);node.connect(inCtx.destination);
+    node.onaudioprocess=e=>{
+      const d=e.inputBuffer.getChannelData(0),out=new Int16Array(Math.floor(d.length/ratio));
+      let sum=0;
+      for(let i=0;i<out.length;i++){const v=Math.max(-1,Math.min(1,d[Math.floor(i*ratio)]));out[i]=v*32767;sum+=v*v}
+      micLevel=Math.min(1,Math.sqrt(sum/out.length)*6);
+      if(ready&&ws&&ws.readyState===1)ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(out.buffer),mimeType:'audio/pcm;rate=16000'}}}));
+    };
+    mic.node=node;
+    connect();
+  }catch(e){note('Note: Please allow the microphone.');end()}
+}
+
+function cleanup(){
+  const s=ws;ws=null;ready=false;if(s)s.close();
+  hushLive();
+  if(mic){mic.node&&mic.node.disconnect();mic.getTracks().forEach(t=>t.stop());mic=null}
+  inCtx&&inCtx.close();outCtx&&outCtx.close();inCtx=outCtx=null;
+}
+function end(){saveTurn();cleanup();talking=false;stop()}
+
+$('mic').onclick=$('mvoice').onclick=start;
+$('stop').onclick=end;
+listen=()=>{};
+setInterval(()=>{if(ws&&!talking)cleanup()},300);
+
+/* wave and hologram follow the real sound */
+let level=.15,last=0;
+function draw(t){
+  requestAnimationFrame(draw);
+  if(!ws||!talking||document.querySelector('.s.on')||t-last<33)return;last=t;
+  let v=micLevel;
+  if(state==='talk'&&ana){const d=new Uint8Array(ana.fftSize);ana.getByteTimeDomainData(d);v=Math.min(1,Math.sqrt(d.reduce((a,x)=>a+(x-128)**2,0)/d.length)/30)}
+  level=Math.max(.14,Math.max(v,level*.85));
+  const holo=$('vh');if(holo)holo.style.transform='scale('+(.98+level*.09)+')';
+  const W=canvas.clientWidth,H=canvas.clientHeight,g=canvas.getContext('2d');
+  if(!W)return;
+  if(canvas.width!==W){canvas.width=W;canvas.height=H}
+  g.clearRect(0,0,W,H);g.lineWidth=1.2;
+  ['#ff5fc4','#4fd8ff','#9a6bff'].forEach((c,k)=>{
+    g.strokeStyle=c;
+    for(let j=0;j<6;j++){
+      g.globalAlpha=1-j*.14;g.beginPath();
+      for(let x=0;x<=W;x+=6)g.lineTo(x,H/2+Math.sin(x/W*(9+k*2.3)+t/260*(k%2?-1:1)+k*2)*Math.sin(Math.PI*x/W)**1.5*H*.47*level*(1-j*.14));
+      g.stroke();
+    }
+  });
+}
+requestAnimationFrame(draw);
+}
+</script>
 </body></html>
