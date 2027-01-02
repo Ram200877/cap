@@ -1770,4 +1770,24 @@ body.voice #chat,body.voice #wave{display:none}
   :root{--wall:url(pc.jpeg)}
 }
 </style>
+ <script>
+/* SEARCH FOR PRESENT QUESTIONS */
+{
+const before=live;
+live=async q=>{
+  const ask_=/\?|^(who|what|which|when|where|is|are|tell)|news|trend|latest|present|current|today|going|collect|kaun|kya|kab|कौन|क्या|खबर/i.test(q);
+  const skip=/weather|temperature|\d\s*[-+*\/^=]\s*\d|solve|calculat|how are you|who are you|your name|my name|story|joke|poem|code/i.test(q);
+  if(!get('tkey')||!ask_||skip)return before(q);
+  const news=/news|going on|happening|khabar|खबर/i.test(q);
+  let query=q.replace(/umriya/ig,'Umaria')+' '+new Date().toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+  if(/collector|minister|\bsp\b|chief/i.test(q))query+=' official';
+  try{
+    const r=await fetch('https://api.tavily.com/search',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+get('tkey')},body:JSON.stringify({query,max_results:6,topic:news?'news':'general',include_answer:true}),signal:AbortSignal.timeout(8000)});
+    if(!r.ok)throw 0;
+    const d=await r.json();
+    return 'Today is '+new Date().toDateString()+'. Use the newest dated web result; if results disagree or are old, say so. Summary: '+(d.answer||'')+' Results: '+d.results.map(x=>x.title+' ('+(x.published_date||'no date')+', '+x.url+'): '+x.content.slice(0,500)).join(' | ');
+  }catch(e){return 'Web search failed. Say you could not check and do not guess.'}
+};
+}
+   </script>
 </body></html>
